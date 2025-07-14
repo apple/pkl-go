@@ -193,8 +193,16 @@ func (m *evaluatorManager) NewProjectEvaluator(ctx context.Context, projectBaseU
 		newOpts = append(newOpts, WithProject(project))
 	}
 	newOpts = append(newOpts, opts...)
+<<<<<<< HEAD
 	evaluator, err = m.NewEvaluator(ctx, newOpts...)
 	return
+=======
+	return m.NewEvaluator(ctx, newOpts...)
+}
+
+func (m *evaluatorManager) getVersion() (*internal.Semver, error) {
+	return m.impl.getVersion()
+>>>>>>> 004bcbd (Add support for binding to libpkl)
 }
 
 func (m *evaluatorManager) GetVersion() (string, error) {
