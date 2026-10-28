@@ -237,3 +237,58 @@ func TestNextRequestIdIsUniqueAcrossGoroutines(t *testing.T) {
 		seen[id] = true
 	}
 }
+
+// interrupt() and closeEvaluator() range over the interrupt channels while a
+// caller's deferred nevermind() may remove its channel and return, so a send can
+// land on a channel nobody is reading anymore.
+func TestEvaluatorManager_interruptWithoutReceiver(t *testing.T) {
+	m := newFakeEvaluatorManager()
+	ch, nevermind := m.interrupted(0)
+	nevermind()
+	m.interrupts.Store(ch, int64(0))
+	m.interrupt(errors.New("first"))
+	m.interrupt(errors.New("second"))
+	assert.EqualError(t, <-ch, "first")
+}
+
+func TestEvaluatorManager_closeEvaluatorWithoutReceiver(t *testing.T) {
+	m := newFakeEvaluatorManager()
+	go func() {
+		<-m.impl.outChan()
+	}()
+	ev := &evaluator{evaluatorId: 1, manager: m, pendingRequests: &sync.Map{}}
+	ch, nevermind := m.interrupted(ev.evaluatorId)
+	nevermind()
+	m.interrupts.Store(ch, ev.evaluatorId)
+	m.interrupt(errors.New("test interruption"))
+	m.closeEvaluator(ev)
+	assert.EqualError(t, <-ch, "test interruption")
+}
+
+func TestEvaluatorManager_interruptRacingNevermind(t *testing.T) {
+	const goroutines = 64
+	m := newFakeEvaluatorManager()
+	var done sync.WaitGroup
+	for range goroutines {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			_, nevermind := m.interrupted(0)
+			nevermind()
+		}()
+	}
+	finished := make(chan struct{})
+	go func() {
+		done.Wait()
+		close(finished)
+	}()
+	for {
+		select {
+		case <-finished:
+			assert.Equal(t, 0, syncMapLen(m.interrupts))
+			return
+		default:
+			m.interrupt(errors.New("test interruption"))
+		}
+	}
+}

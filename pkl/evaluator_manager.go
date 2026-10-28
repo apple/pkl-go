@@ -294,11 +294,12 @@ func (m *evaluatorManager) listenForImplClose() {
 //   - The EvaluatorManager was closed
 //   - The Evaluator was closed
 func (m *evaluatorManager) interrupted(evaluatorId int64) (chan error, func()) {
-	ch := make(chan error)
+	// Buffered so that an interrupt sent before the caller reaches its select is not lost.
+	// The channel is never closed: senders may still hold it after nevermind() returns.
+	ch := make(chan error, 1)
 	m.interrupts.Store(ch, evaluatorId)
 	return ch, func() {
 		m.interrupts.Delete(ch)
-		close(ch)
 	}
 }
 
@@ -313,7 +314,7 @@ func (m *evaluatorManager) closeEvaluator(ev *evaluator) {
 	ev.closed = true
 	m.interrupts.Range(func(key, value any) bool {
 		if value.(int64) == ev.evaluatorId {
-			key.(chan error) <- nil
+			trySend(key.(chan error), nil)
 		}
 		return true
 	})
@@ -321,9 +322,18 @@ func (m *evaluatorManager) closeEvaluator(ev *evaluator) {
 
 func (m *evaluatorManager) interrupt(err error) {
 	m.interrupts.Range(func(ch, _ any) bool {
-		ch.(chan error) <- err
+		trySend(ch.(chan error), err)
 		return true
 	})
+}
+
+// trySend delivers err unless ch already holds an interrupt. Each caller of
+// interrupted() reads at most one value, so a second interrupt can be dropped.
+func trySend(ch chan error, err error) {
+	select {
+	case ch <- err:
+	default:
+	}
 }
 
 func (m *evaluatorManager) init() error {
