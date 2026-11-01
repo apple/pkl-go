@@ -40,12 +40,14 @@ func NewEvaluatorManager() EvaluatorManager {
 		out:      make(chan msgapi.OutgoingMessage),
 		received: make(chan []byte),
 		closed:   make(chan error),
+		stopped:  make(chan struct{}),
 	}
 	m := &evaluatorManager{
 		impl:              impl,
 		interrupts:        &sync.Map{},
 		evaluators:        &sync.Map{},
 		pendingEvaluators: &sync.Map{},
+		done:              make(chan struct{}),
 		getVersion:        sync.OnceValues(impl.getVersion),
 	}
 
@@ -60,6 +62,9 @@ type nativeEvaluator struct {
 	out      chan msgapi.OutgoingMessage
 	received chan []byte
 	closed   chan error
+	// stopped is closed when the evaluator is deinitialized. The message channels are never closed,
+	// so that goroutines that send on them can stop instead of panicking.
+	stopped chan struct{}
 
 	// exited is a flag that indicates evaluator was closed explicitly
 	exited  atomicBool
@@ -82,10 +87,7 @@ func (n *nativeEvaluator) init() error {
 func (n *nativeEvaluator) deinit() error {
 	n.exited.set(true)
 
-	close(n.closed)
-	close(n.in)
-	close(n.out)
-	close(n.received)
+	close(n.stopped)
 
 	if n.client == nil {
 		return nil
@@ -114,22 +116,34 @@ func (n *nativeEvaluator) getVersion() (*internal.Semver, error) {
 	return n.version, nil
 }
 
+// notifyClosed tells the evaluator manager that the evaluator has closed unexpectedly. It gives up
+// if the evaluator has already been deinitialized.
+func (n *nativeEvaluator) notifyClosed(err error) {
+	select {
+	case n.closed <- err:
+	case <-n.stopped:
+	}
+}
+
 func (n *nativeEvaluator) handleSendMessages() {
-	for msg := range n.out {
-		if n.exited.get() {
+	for {
+		var msg msgapi.OutgoingMessage
+		select {
+		case msg = <-n.out:
+		case <-n.stopped:
 			return
 		}
 
 		internal.Debug("Sending message: %#v", msg)
 		b, err := msg.ToMsgPack()
 		if err != nil {
-			n.closed <- &InternalError{err: err}
+			n.notifyClosed(&InternalError{err: err})
 			return
 		}
 
 		if err = n.client.SendMessage(b); err != nil {
 			if !n.exited.get() {
-				n.closed <- &InternalError{err: err}
+				n.notifyClosed(&InternalError{err: err})
 			}
 			return
 		}
@@ -146,8 +160,11 @@ func (n *nativeEvaluator) responseHandler(message []byte) {
 	}
 
 	if err != nil {
-		n.closed <- &InternalError{err: err}
+		n.notifyClosed(&InternalError{err: err})
 		return
 	}
-	n.in <- msg
+	select {
+	case n.in <- msg:
+	case <-n.stopped:
+	}
 }
