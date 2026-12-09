@@ -27,13 +27,13 @@ When linking to libpkl, it is possible to link either to the static library, or 
 However, this affects the binary size of your executable (libpkl is about 100MB).
 * Linking to the dynamic library means that libpkl must be installed on the host machine that runs your executable.
 
-To build against libpkl, your Go application should include build tag `libpkl`.
+To build against libpkl, your Go application should include build tag `libpkl`, and build with CGO.
 
 Example:
 
 [source,shell]
 ----
-go build main.go -tags libpkl
+CGO_ENABLED=1 go build main.go -tags libpkl
 ----
 
 By default, this links to the shared library.
@@ -41,7 +41,7 @@ To link to the static library, add tag `libpkl_static`:
 
 [source,shell]
 ----
-go build main.go -tags libpkl,libpkl_static
+CGO_ENABLED=1 go build main.go -tags libpkl,libpkl_static
 ----
 
 == Initializing an evaluator
