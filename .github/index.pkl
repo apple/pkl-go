@@ -156,15 +156,23 @@ local function test(cache: Boolean): Workflow = new {
             """
         }
         new {
+          name = "Install go-junit-report"
+          run = """
+            go install github.com/jstemmer/go-junit-report/v2@v\(goJunitReportVersion)
+            """
+        }
+        new {
           name = "Go test (libpkl)"
           run =
             """
-            go install github.com/jstemmer/go-junit-report/v2@v\(goJunitReportVersion)
-
-            echo "Running Go unit tests with libpkl"
             go test -tags libpkl -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-results.xml
+            """
+        }
 
-            echo "Running Go unit tests with libpkl_static"
+        new {
+          name = "Go test (libpkl_static)"
+          run =
+            """
             go test -tags libpkl,libpkl_static -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-static-results.xml
             """
         }
