@@ -21,6 +21,7 @@ package pkl
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/apple/pkl-go/pkl/internal"
@@ -57,4 +58,11 @@ func TestLoadProjectWithExternalReaders(t *testing.T) {
 			assert.Equal(t, expectedSettings, project.EvaluatorSettings)
 		})
 	}
+}
+
+func TestLoadProjectEvaluatorStartupError(t *testing.T) {
+	t.Setenv("PKL_EXEC", filepath.Join(t.TempDir(), "missing-pkl"))
+	project, err := LoadProject(context.Background(), "PklProject")
+	assert.Nil(t, project)
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
