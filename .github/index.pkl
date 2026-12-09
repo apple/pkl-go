@@ -157,7 +157,7 @@ local function test(cache: Boolean): Workflow = new {
             go test -tags libpkl -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-results.xml
 
             echo "Running Go unit tests with libpkl_static"
-            go test -tags libpkl,libpkl_static -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-results.xml
+            go test -tags libpkl,libpkl_static -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-static-results.xml
             """
         }
       }
