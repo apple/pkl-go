@@ -28,6 +28,12 @@ local pklVersionLatest = "0.33.0"
 
 local pklVersions = List(pklVersionFirst, pklVersionLatest)
 
+/// The tag of apple/pkl to build libpkl from.
+local libpklVersion = "0.33.1"
+
+/// Location (relative to the home directory) that the libpkl distribution is cached in.
+local libpklDir = "libpkl"
+
 local GO_VERSION = "1.27"
 local gofumptVersion = "0.12.0"
 local goJunitReportVersion = "2.1.0"
@@ -76,6 +82,83 @@ local function test(cache: Boolean): Workflow = new {
               go test -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-results.xml
               """
           }
+        }
+      }
+    }
+    ["test-libpkl"] {
+      `runs-on` = "ubuntu-latest"
+      env {
+        ["LIBPKL_VERSION"] = libpklVersion
+        ["LIBPKL_DIR"] = libpklDir
+      }
+      steps {
+        catalog.`actions/checkout@v6`
+        (catalog.`actions/setup-go@v6`) {
+          with {
+            `go-version` = GO_VERSION
+            when (!cache) {
+              cache = false
+            }
+          }
+        }
+        new {
+          run = "mkdir test-results/"
+        }
+        new SetupPkl { version = pklVersionLatest }.step
+        (catalog.`actions/cache@v5`) {
+          id = "libpkl-cache"
+          with {
+            path = "~/\(libpklDir)"
+            key = "libpkl-\(libpklVersion)-${{ runner.os }}-${{ runner.arch }}"
+          }
+        }
+        // 2. Otherwise, build libpkl from source.
+        (catalog.`actions/setup-java@v5`) {
+          `if` = "steps.libpkl-cache.outputs.cache-hit != 'true'"
+          with {
+            `java-version` = "21"
+            distribution = "temurin"
+          }
+        }
+        new {
+          name = "Build libpkl from source"
+          `if` = "steps.libpkl-cache.outputs.cache-hit != 'true'"
+          env {
+            ["LIBPKL_VERSION"] = libpklVersion
+            ["LIBPKL_DIR"] = libpklDir
+          }
+          run =
+            // language=bash
+            """
+            set -euo pipefail
+            git clone --depth 1 --branch "${LIBPKL_VERSION}" https://github.com/apple/pkl.git "$RUNNER_TEMP/pkl"
+            (cd "$RUNNER_TEMP/pkl" && ./gradlew --no-daemon libpkl:buildNative)
+            mkdir -p "$HOME/${LIBPKL_DIR}"
+
+            # dir automatically gets uploaded at the end of the job
+            cp -R "$RUNNER_TEMP"/pkl/libpkl/build/native-libs/linux-amd64/. "$HOME/${LIBPKL_DIR}/"
+            """
+        }
+        new {
+          name = "Configure libpkl environment"
+          run =
+            """
+            echo "PKG_CONFIG_PATH=$HOME/${LIBPKL_DIR}/lib/pkgconfig" >> "$GITHUB_ENV"
+            echo "LD_LIBRARY_PATH=$HOME/${LIBPKL_DIR}/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+            """
+        }
+        new {
+          name = "Go test (libpkl)"
+          run =
+            """
+            go install github.com/jstemmer/go-junit-report/v2@v\(goJunitReportVersion)
+
+            echo "Running Go unit tests with libpkl"
+            go test -tags libpkl -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-results.xml
+
+            echo "Running Go unit tests with libpkl_static"
+            go test -tags libpkl,libpkl_static -race -v ./... 2>&1 | go-junit-report -iocopy -set-exit-code -out test-results/go-test-libpkl-results.xml
+            """
         }
       }
     }
