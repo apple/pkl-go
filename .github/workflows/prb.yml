@@ -114,7 +114,8 @@ jobs:
         chmod +x $PKL_EXEC
         echo "$DIR" >> "$GITHUB_PATH"
         echo "pkl_exec=$PKL_EXEC" >> "$GITHUB_OUTPUT"
-    - id: libpkl-cache
+    - name: Restore libpkl from cache
+      id: libpkl-cache
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: ~/libpkl
@@ -136,7 +137,8 @@ jobs:
         mkdir -p "$HOME/${LIBPKL_DIR}"
 
         cp -R "$RUNNER_TEMP"/pkl/libpkl/build/native-libs/linux-amd64/. "$HOME/${LIBPKL_DIR}/"
-    - if: steps.libpkl-cache.outputs.cache-hit != 'true'
+    - name: Upload libpkl to cache
+      if: steps.libpkl-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: ~/libpkl

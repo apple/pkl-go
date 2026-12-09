@@ -35,16 +35,18 @@ var _ evaluatorManagerImpl = (*nativeEvaluator)(nil)
 
 // NewEvaluatorManager creates a new EvaluatorManager using the `libpkl` native bindings.
 func NewEvaluatorManager() EvaluatorManager {
+	impl := &nativeEvaluator{
+		in:       make(chan msgapi.IncomingMessage),
+		out:      make(chan msgapi.OutgoingMessage),
+		received: make(chan []byte),
+		closed:   make(chan error),
+	}
 	m := &evaluatorManager{
-		impl: &nativeEvaluator{
-			in:       make(chan msgapi.IncomingMessage),
-			out:      make(chan msgapi.OutgoingMessage),
-			received: make(chan []byte),
-			closed:   make(chan error),
-		},
+		impl:              impl,
 		interrupts:        &sync.Map{},
 		evaluators:        &sync.Map{},
 		pendingEvaluators: &sync.Map{},
+		getVersion:        sync.OnceValues(impl.getVersion),
 	}
 
 	go m.listen()

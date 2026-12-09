@@ -107,6 +107,7 @@ local function test(cache: Boolean): Workflow = new {
         new SetupPkl { version = pklVersionLatest }.step
         (catalog.`actions/cache/restore@v5`) {
           id = "libpkl-cache"
+          name = "Restore libpkl from cache"
           with {
             path = "~/\(libpklDir)"
             key = "libpkl-\(libpklVersion)-${{ runner.os }}-${{ runner.arch }}"
@@ -139,6 +140,7 @@ local function test(cache: Boolean): Workflow = new {
             """
         }
         (catalog.`actions/cache/save@v5`) {
+          name = "Upload libpkl to cache"
           `if` = "steps.libpkl-cache.outputs.cache-hit != 'true'"
           with {
             path = "~/\(libpklDir)"
