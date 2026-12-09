@@ -105,7 +105,7 @@ local function test(cache: Boolean): Workflow = new {
           run = "mkdir test-results/"
         }
         new SetupPkl { version = pklVersionLatest }.step
-        (catalog.`actions/cache@v5`) {
+        (catalog.`actions/cache/restore@v5`) {
           id = "libpkl-cache"
           with {
             path = "~/\(libpklDir)"
@@ -135,9 +135,15 @@ local function test(cache: Boolean): Workflow = new {
             (cd "$RUNNER_TEMP/pkl" && ./gradlew --no-daemon libpkl:buildNative)
             mkdir -p "$HOME/${LIBPKL_DIR}"
 
-            # dir automatically gets uploaded at the end of the job
             cp -R "$RUNNER_TEMP"/pkl/libpkl/build/native-libs/linux-amd64/. "$HOME/${LIBPKL_DIR}/"
             """
+        }
+        (catalog.`actions/cache/save@v5`) {
+          `if` = "steps.libpkl-cache.outputs.cache-hit != 'true'"
+          with {
+            path = "~/\(libpklDir)"
+            key = "libpkl-\(libpklVersion)-${{ runner.os }}-${{ runner.arch }}"
+          }
         }
         new {
           name = "Configure libpkl environment"
