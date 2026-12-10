@@ -37,20 +37,21 @@ static void c_pkl_message_handler_bridge(unsigned int length, char *message, voi
 static pkl_message_response_handler get_bridge_handler() {
    return c_pkl_message_handler_bridge;
 }
+
+// Wrapper around pkl_init to help turn `uintptr_t` into a void pointer.
+static int pkl_init_h(pkl_message_response_handler h, uintptr_t ud, pkl_exec_t **out, pkl_error_t *err) {
+  return pkl_init(h, (void *)ud, out, err);
+}
+
 */
 import "C"
 
 import (
 	"fmt"
 	"runtime"
+	"runtime/cgo"
 	"sync"
-	"sync/atomic"
 	"unsafe"
-)
-
-var (
-	handlerMap sync.Map
-	counter    atomic.Uintptr
 )
 
 // MessageHandler is the Go equivalent of PklMessageResponseHandler
@@ -59,30 +60,22 @@ type MessageHandler func(message []byte)
 //export go_pkl_message_handler_bridge
 //goland:noinspection GoSnakeCaseUsage
 func go_pkl_message_handler_bridge(length C.uint, message *C.char, userData unsafe.Pointer) {
-	handler, exists := handlerMap.Load(uintptr(userData))
-	if !exists {
-		return
-	}
+	handler := cgo.Handle(userData).Value().(MessageHandler)
 
 	// Convert C data to Go data
 	messageBytes := C.GoBytes(unsafe.Pointer(message), C.int(length))
 
 	// Call the Go handler with the original userData provided by the user
-	handler.(MessageHandler)(messageBytes)
+	handler(messageBytes)
 }
 
-type Id struct {
-	id int64
-}
 type PklClient struct {
-	handler MessageHandler
-	pinner  *runtime.Pinner
-	pexec   *C.pkl_exec_t
-	id      uintptr
-	closed  bool
-	mu      sync.Mutex
-	jobs    chan *job
-	stop    chan struct{}
+	pexec  *C.pkl_exec_t
+	closed bool
+	mu     sync.Mutex
+	jobs   chan *job
+	stop   chan struct{}
+	handle cgo.Handle
 }
 
 type job struct {
@@ -92,12 +85,13 @@ type job struct {
 
 // New initializes the Pkl executor with a Go callback
 func New(handler MessageHandler) (*PklClient, error) {
+	if handler == nil {
+		return nil, fmt.Errorf("provided handler was nil")
+	}
 	client := &PklClient{
-		handler: handler,
-		pinner:  pinner,
-		id:      counter.Add(1),
-		jobs:    make(chan *job),
-		stop:    make(chan struct{}),
+		jobs:   make(chan *job),
+		stop:   make(chan struct{}),
+		handle: cgo.NewHandle(handler),
 	}
 
 	go client.run()
@@ -105,17 +99,17 @@ func New(handler MessageHandler) (*PklClient, error) {
 	client.do(func() {
 		var cerr C.pkl_error_t
 		var pexec *C.pkl_exec_t
-
 		// Call the C function with our bridge handler
-		if ret := C.pkl_init(C.get_bridge_handler(), unsafe.Pointer(client.id), &pexec, &cerr); ret != 0 {
+		if ret := C.pkl_init_h(C.get_bridge_handler(), C.uintptr_t(client.handle), &pexec, &cerr); ret != 0 {
 			err = fmt.Errorf("pkl_init failed: %s", pklErrorMessage(&cerr))
 		}
 		client.pexec = pexec
 	})
 	if err != nil {
+		client.stop <- struct{}{}
+		client.handle.Delete()
 		return nil, err
 	}
-	handlerMap.Store(client.id, client.handler)
 
 	return client, nil
 }
@@ -190,15 +184,15 @@ func (c *PklClient) Close() error {
 	}
 	c.stop <- struct{}{}
 	c.closed = true
-
-	handlerMap.Delete(c.id)
-	c.pinner.Unpin()
+	c.handle.Delete()
 
 	return nil
 }
 
 // pklErrorMessage returns the message contained in a pkl_error_t, or a
 // generic fallback if the C library didn't populate one.
+//
+// NOTE: don't free `err.message`; this memory segment is owned by libpkl.
 func pklErrorMessage(err *C.pkl_error_t) string {
 	if err.message == nil {
 		return "unknown error"
