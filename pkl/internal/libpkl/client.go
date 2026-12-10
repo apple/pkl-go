@@ -22,6 +22,7 @@ package libpkl
 #cgo !libpkl_static pkg-config: libpkl
 #cgo libpkl_static pkg-config: libpkl-static
 #include <stdlib.h>
+#include <stdint.h>
 #include <pkl.h>
 
 // Bridge function to handle Go callbacks from C
