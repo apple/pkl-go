@@ -35,6 +35,7 @@ To bind to libpkl instead of shelling out to a child process, use the `libpkl` b
 * Escape URIs read by the code generator (https://github.com/apple/pkl-go/pull/298[#298]).
 * Don't panic when a value doesn't fit the Go type (https://github.com/apple/pkl-go/pull/299[#299]).
 * Copy the headers passed to `WithHttpHeaders` (https://github.com/apple/pkl-go/pull/300[#300]).
+* Provide better error message when decoding object type fails (https://github.com/apple/pkl-go/pull/303[#303]).
 
 === Contributors ❤️
 
