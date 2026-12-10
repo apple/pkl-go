@@ -1,5 +1,59 @@
 = Changelog
 
+[[release-0.15.0]]
+== 0.15.0 (2026-12-15)
+
+=== Additions
+
+* Add fields for `ref.Access`: `isProperty`, `isSubscript` (https://github.com/apple/pkl-go/pull/257[#257]).
+* Add the ability to bind to libpkl, Pkl's C library (https://github.com/apple/pkl-go/pull/264[#264]).
++
+To bind to libpkl instead of shelling out to a child process, use the `libpkl` build tag. Additionally, add the `libpkl_static` build tag to bind statically bind to libpkl.
+* Add support for `pkl:net#Url` (https://github.com/apple/pkl-go/pull/273[#273]).
+* Add timeout to evaluator options (https://github.com/apple/pkl-go/pull/292[#292]).
+* Add the ability to decode into a Go duration (https://github.com/apple/pkl-go/pull/295[#295]).
+
+=== Fixes
+
+* Correct value conversion in decoder logic (https://github.com/apple/pkl-go/pull/227[#227]).
+* Support for Pkl 0.32+ external reader property `workingDir` (https://github.com/apple/pkl-go/pull/256[#256]).
+* Reject non-absolute file URLs in `NewProjectEvaluator` (https://github.com/apple/pkl-go/pull/258[#258]).
+* Prevent evaluator dispatcher deadlocks (https://github.com/apple/pkl-go/pull/265[#265]).
+* Fix project loading on evaluator startup failure (https://github.com/apple/pkl-go/pull/268[#268]).
+* Eliminate possible collisions during message passing (https://github.com/apple/pkl-go/pull/272[#272]).
+* Fix semver precedence of numeric prerelease ids (https://github.com/apple/pkl-go/pull/274[#274]).
+* Decode Pkl `Bytes` into interface values (https://github.com/apple/pkl-go/pull/277[#277]).
+* Eliminate superfluous spawning of child processes when using `NewProjectEvaluator` (https://github.com/apple/pkl-go/pull/280[#280], https://github.com/apple/pkl-go/pull/293[#293]).
+* Fix possible panic when decoding to named types (https://github.com/apple/pkl-go/pull/283[#283]).
+* Route decoding warnings through evaluator logger (https://github.com/apple/pkl-go/pull/284[#284]).
+* Fix possible runtime panic when using `WithHttpHeaders` (https://github.com/apple/pkl-go/pull/285[#285]).
+* Skip unexported struct fields when decoding (https://github.com/apple/pkl-go/pull/288[#288]).
+* Apply project modulePath and timeout settings (https://github.com/apple/pkl-go/pull/294[#294]).
+* Round `GoDuration` to the nearest nanosecond (https://github.com/apple/pkl-go/pull/296[#296]).
+* Give all `DataSizeUnit` constants their type (https://github.com/apple/pkl-go/pull/297[#297]).
+* Escape URIs read by the code generator (https://github.com/apple/pkl-go/pull/298[#298]).
+* Don't panic when a value doesn't fit the Go type (https://github.com/apple/pkl-go/pull/299[#299]).
+* Copy the headers passed to `WithHttpHeaders` (https://github.com/apple/pkl-go/pull/300[#300]).
+
+=== Contributors ❤️
+
+Thank you to all the contributors for this release!
+
+* https://github.com/0z5a[@0z5a]
+* https://github.com/ATKasem[@ATKasem]
+* https://github.com/bioball[@bioball]
+* https://github.com/chrismatix[@chrismatix]
+* https://github.com/Fire162[@Fire162]
+* https://github.com/HT154[@HT154]
+* https://github.com/kasugamirai[@kasugamirai]
+* https://github.com/Manishram-ai[@Manishram-ai]
+* https://github.com/Pranjulcr7[@Pranjulcr7]
+* https://github.com/protonnegativo[@protonnegativo]
+* https://github.com/Shreesh-Sree[@Shreesh-Sree]
+* https://github.com/stoned[@stoned]
+* https://github.com/unknownhackerworld[@unknownhackerworld]
+* https://github.com/vishalhabib99[@vishalhabib99]
+
 [[release-0.14.0]]
 == 0.14.0 (2026-07-09)
 
@@ -30,6 +84,8 @@
 
 === Contributors ❤️
 
+Thank you to all the contributors for this release!
+
 * https://github.com/bioball[@bioball]
 * https://github.com/HT154[@HT154]
 * https://github.com/JeroenSoeters[@JeroenSoeters]
@@ -55,6 +111,8 @@
 * Fix check for presence of generator-settings.pkl in current working directory (pr:https://github.com/apple/pkl-go/pull/214[]).
 
 === Contributors ❤️
+
+Thank you to all the contributors for this release!
 
 * https://github.com/HT154[@HT154]
 
@@ -84,6 +142,8 @@ NOTE: pkl-go now requires Go 1.24.
 * Ensure registration order is stable in generated init.pkl.go files (pr:https://github.com/apple/pkl-go/pull/196[]).
 
 === Contributors ❤️
+
+Thank you to all the contributors for this release!
 
 * https://github.com/HT154[@HT154]
 * https://github.com/kasugamirai[@kasugamirai]
