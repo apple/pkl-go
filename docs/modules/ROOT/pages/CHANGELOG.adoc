@@ -5,10 +5,12 @@
 
 === Additions
 
+* Support for Pkl 0.32+ external reader property `workingDir` (https://github.com/apple/pkl-go/pull/256[#256], https://github.com/apple/pkl-go/pull/276[#276]).
 * Add fields for `ref.Access`: `isProperty`, `isSubscript` (https://github.com/apple/pkl-go/pull/257[#257]).
 * Add the ability to bind to libpkl, Pkl's C library (https://github.com/apple/pkl-go/pull/264[#264]).
 +
 To bind to libpkl instead of shelling out to a child process, use the `libpkl` build tag. Additionally, add the `libpkl_static` build tag to bind statically bind to libpkl.
+* Add support for `ExternalReader.WorkingDir` (https://github.com/apple/pkl-go/pull/256[#256], https://github.com/apple/pkl-go/pull/304[#304])
 * Add support for `pkl:net#Url` (https://github.com/apple/pkl-go/pull/273[#273]).
 * Add timeout to evaluator options (https://github.com/apple/pkl-go/pull/292[#292]).
 * Add the ability to decode into a Go duration (https://github.com/apple/pkl-go/pull/295[#295]).
@@ -16,7 +18,6 @@ To bind to libpkl instead of shelling out to a child process, use the `libpkl` b
 === Fixes
 
 * Correct value conversion in decoder logic (https://github.com/apple/pkl-go/pull/227[#227]).
-* Support for Pkl 0.32+ external reader property `workingDir` (https://github.com/apple/pkl-go/pull/256[#256]).
 * Reject non-absolute file URLs in `NewProjectEvaluator` (https://github.com/apple/pkl-go/pull/258[#258]).
 * Prevent evaluator dispatcher deadlocks (https://github.com/apple/pkl-go/pull/265[#265]).
 * Fix project loading on evaluator startup failure (https://github.com/apple/pkl-go/pull/268[#268]).
