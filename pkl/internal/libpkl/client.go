@@ -39,6 +39,8 @@ static pkl_message_response_handler get_bridge_handler() {
 }
 
 // Wrapper around pkl_init to help turn `uintptr_t` into a void pointer.
+// This is here because calling `unsafe.Pointer(C.uintptr(client.handle))` gives a warning message
+// "possible misuse of unsafe.Pointer" from the Go compiler.
 static int pkl_init_h(pkl_message_response_handler h, uintptr_t ud, pkl_exec_t **out, pkl_error_t *err) {
   return pkl_init(h, (void *)ud, out, err);
 }
