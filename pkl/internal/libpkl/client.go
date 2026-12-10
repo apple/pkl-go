@@ -50,7 +50,7 @@ import (
 
 var (
 	handlerMap sync.Map
-	counter    atomic.Int64
+	counter    atomic.Uintptr
 )
 
 // MessageHandler is the Go equivalent of PklMessageResponseHandler
@@ -59,8 +59,7 @@ type MessageHandler func(message []byte)
 //export go_pkl_message_handler_bridge
 //goland:noinspection GoSnakeCaseUsage
 func go_pkl_message_handler_bridge(length C.uint, message *C.char, userData unsafe.Pointer) {
-	id := *(*int64)(userData)
-	handler, exists := handlerMap.Load(id)
+	handler, exists := handlerMap.Load(uintptr(userData))
 	if !exists {
 		return
 	}
@@ -79,7 +78,7 @@ type PklClient struct {
 	handler MessageHandler
 	pinner  *runtime.Pinner
 	pexec   *C.pkl_exec_t
-	id      int64
+	id      uintptr
 	closed  bool
 	mu      sync.Mutex
 	jobs    chan *job
@@ -93,15 +92,10 @@ type job struct {
 
 // New initializes the Pkl executor with a Go callback
 func New(handler MessageHandler) (*PklClient, error) {
-	pinner := &runtime.Pinner{}
-	id := counter.Add(1)
-	idPtr := &id
-	// prevent Go from GC'ing this value
-	pinner.Pin(idPtr)
 	client := &PklClient{
 		handler: handler,
 		pinner:  pinner,
-		id:      id,
+		id:      counter.Add(1),
 		jobs:    make(chan *job),
 		stop:    make(chan struct{}),
 	}
@@ -113,7 +107,7 @@ func New(handler MessageHandler) (*PklClient, error) {
 		var pexec *C.pkl_exec_t
 
 		// Call the C function with our bridge handler
-		if ret := C.pkl_init(C.get_bridge_handler(), unsafe.Pointer(idPtr), &pexec, &cerr); ret != 0 {
+		if ret := C.pkl_init(C.get_bridge_handler(), unsafe.Pointer(client.id), &pexec, &cerr); ret != 0 {
 			err = fmt.Errorf("pkl_init failed: %s", pklErrorMessage(&cerr))
 		}
 		client.pexec = pexec
