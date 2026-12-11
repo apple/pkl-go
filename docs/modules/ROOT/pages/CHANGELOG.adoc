@@ -52,6 +52,7 @@ Thank you to all the contributors for this release!
 * https://github.com/Pranjulcr7[@Pranjulcr7]
 * https://github.com/protonnegativo[@protonnegativo]
 * https://github.com/Shreesh-Sree[@Shreesh-Sree]
+* https://github.com/stackoverflow[@stackoverflow]
 * https://github.com/stoned[@stoned]
 * https://github.com/unknownhackerworld[@unknownhackerworld]
 * https://github.com/vishalhabib99[@vishalhabib99]
