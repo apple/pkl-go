@@ -108,31 +108,12 @@ func (d *decoder) Decode(typ reflect.Type) (res *reflect.Value, err error) {
 		return d.decodeBool()
 	case reflect.String:
 		return d.decodeString()
-	case reflect.Int:
-		return d.decodeInt()
-	case reflect.Int8:
-		return d.decodeInt8()
-	case reflect.Int16:
-		return d.decodeInt16()
-	case reflect.Int32:
-		return d.decodeInt32()
-	case reflect.Int64:
-		switch typ {
-		case durationType:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if typ == durationType {
 			return d.decodeGoDuration()
-		default:
-			return d.decodeInt64()
 		}
-	case reflect.Uint:
-		return d.decodeUint()
-	case reflect.Uint8:
-		return d.decodeUint8()
-	case reflect.Uint16:
-		return d.decodeUint16()
-	case reflect.Uint32:
-		return d.decodeUint32()
-	case reflect.Uint64:
-		return d.decodeUint64()
+		return d.decodeInteger(typ)
 	case reflect.Float64:
 		return d.decodeFloat64()
 	case reflect.Slice:

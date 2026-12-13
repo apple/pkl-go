@@ -19,7 +19,9 @@ package pkl_test
 import (
 	"bytes"
 	_ "embed"
+	"math"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/apple/pkl-go/pkl"
@@ -412,6 +414,49 @@ func TestUnmarshal_Int(t *testing.T) {
 		if assert.NoError(t, pkl.Unmarshal(buf.Bytes(), &res)) {
 			assert.Equal(t, 5, res)
 		}
+	}
+}
+
+func TestUnmarshal_IntegerRange(t *testing.T) {
+	type count uint8
+	tests := []struct {
+		name  string
+		input any
+		dest  any
+		want  any
+	}{
+		{"int8 lower bound", int64(math.MinInt8), new(int8), int8(math.MinInt8)},
+		{"int8 upper bound", int64(math.MaxInt8), new(int8), int8(math.MaxInt8)},
+		{"int8 underflow", int64(math.MinInt8 - 1), new(int8), nil},
+		{"int8 overflow", int64(math.MaxInt8 + 1), new(int8), nil},
+		{"int16 overflow", int64(math.MaxInt16 + 1), new(int16), nil},
+		{"int32 overflow", int64(math.MaxInt32 + 1), new(int32), nil},
+		{"int overflow", uint64(math.MaxInt) + 1, new(int), nil},
+		{"int64 overflow", uint64(math.MaxInt64) + 1, new(int64), nil},
+		{"uint8 upper bound", int64(math.MaxUint8), new(uint8), uint8(math.MaxUint8)},
+		{"named uint8 overflow", int64(math.MaxUint8 + 1), new(count), nil},
+		{"uint16 overflow", int64(math.MaxUint16 + 1), new(uint16), nil},
+		{"uint32 overflow", int64(math.MaxUint32 + 1), new(uint32), nil},
+		{"negative into uint", -1, new(uint), nil},
+		{"negative into uint64", int64(-1), new(uint64), nil},
+		{"uint64 upper bound", uint64(math.MaxUint64), new(uint64), uint64(math.MaxUint64)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := msgpack.Marshal(tt.input)
+			if !assert.NoError(t, err) {
+				return
+			}
+			err = pkl.Unmarshal(data, tt.dest)
+			value := reflect.ValueOf(tt.dest).Elem()
+			if tt.want == nil {
+				assert.ErrorContains(t, err, "out of range")
+				assert.True(t, value.IsZero(), "the destination changed on error")
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, value.Interface())
+		})
 	}
 }
 

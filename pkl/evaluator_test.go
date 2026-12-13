@@ -97,6 +97,19 @@ func TestEvaluator(t *testing.T) {
 	}
 	projectDir := setupProject(t)
 
+	t.Run("EvaluateExpression integer overflow", func(t *testing.T) {
+		ctx := context.Background()
+		ev, err := manager.NewEvaluator(ctx, PreconfiguredOptions)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer ev.Close()
+		value := int8(42)
+		err = ev.EvaluateExpression(ctx, TextSource("limit = 128"), "limit", &value)
+		assert.ErrorContains(t, err, "128 is out of range for int8")
+		assert.Equal(t, int8(42), value)
+	})
+
 	t.Run("EvaluateOutputText", func(t *testing.T) {
 		ev, err := manager.NewEvaluator(context.Background(), PreconfiguredOptions)
 		if assert.NoError(t, err) {
