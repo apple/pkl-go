@@ -17,6 +17,8 @@
 package pkl
 
 import (
+	"fmt"
+	"math"
 	"reflect"
 
 	"github.com/vmihailenco/msgpack/v5/msgpcode"
@@ -40,93 +42,46 @@ func (d *decoder) decodeString() (*reflect.Value, error) {
 	return &ret, nil
 }
 
-func (d *decoder) decodeInt() (*reflect.Value, error) {
-	b, err := d.dec.DecodeInt()
+func (d *decoder) decodeInteger(typ reflect.Type) (*reflect.Value, error) {
+	code, err := d.dec.PeekCode()
 	if err != nil {
 		return nil, err
 	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
 
-func (d *decoder) decodeInt8() (*reflect.Value, error) {
-	b, err := d.dec.DecodeInt8()
-	if err != nil {
-		return nil, err
+	ret := reflect.New(typ).Elem()
+	var magnitude uint64
+	if code == msgpcode.Uint64 {
+		// Reading a full-width unsigned value as int64 would wrap before we can check its range.
+		magnitude, err = d.dec.DecodeUint64()
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		number, err := d.dec.DecodeInt64()
+		if err != nil {
+			return nil, err
+		}
+		if number < 0 {
+			if !ret.CanInt() || ret.OverflowInt(number) {
+				return nil, fmt.Errorf("%d is out of range for %s", number, typ)
+			}
+			ret.SetInt(number)
+			return &ret, nil
+		}
+		magnitude = uint64(number)
 	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
 
-func (d *decoder) decodeInt16() (*reflect.Value, error) {
-	b, err := d.dec.DecodeInt16()
-	if err != nil {
-		return nil, err
+	if ret.CanInt() {
+		if magnitude > math.MaxInt64 || ret.OverflowInt(int64(magnitude)) {
+			return nil, fmt.Errorf("%d is out of range for %s", magnitude, typ)
+		}
+		ret.SetInt(int64(magnitude))
+	} else {
+		if ret.OverflowUint(magnitude) {
+			return nil, fmt.Errorf("%d is out of range for %s", magnitude, typ)
+		}
+		ret.SetUint(magnitude)
 	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeInt32() (*reflect.Value, error) {
-	b, err := d.dec.DecodeInt32()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeInt64() (*reflect.Value, error) {
-	b, err := d.dec.DecodeInt64()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeUint() (*reflect.Value, error) {
-	b, err := d.dec.DecodeUint()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeUint8() (*reflect.Value, error) {
-	b, err := d.dec.DecodeUint8()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeUint16() (*reflect.Value, error) {
-	b, err := d.dec.DecodeUint16()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeUint32() (*reflect.Value, error) {
-	b, err := d.dec.DecodeUint32()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
-	return &ret, nil
-}
-
-func (d *decoder) decodeUint64() (*reflect.Value, error) {
-	b, err := d.dec.DecodeUint64()
-	if err != nil {
-		return nil, err
-	}
-	ret := reflect.ValueOf(b)
 	return &ret, nil
 }
 
