@@ -123,6 +123,75 @@ func TestWithProjectEvaluatorSettings(t *testing.T) {
 		assert.Equal(t, []string{"/existing"}, opts.ModulePaths)
 		assert.Equal(t, int64(10), opts.TimeoutSeconds)
 	})
+	t.Run("keeps existing env, properties, cache dir and root dir when the project doesn't set them", func(t *testing.T) {
+		t.Parallel()
+		opts := EvaluatorOptions{
+			Env:        map[string]string{"HOME": "/home/user"},
+			Properties: map[string]string{"name": "value"},
+			CacheDir:   "/home/user/.pkl/cache",
+			RootDir:    "/project",
+		}
+		WithProjectEvaluatorSettings(&Project{})(&opts)
+		assert.Equal(t, map[string]string{"HOME": "/home/user"}, opts.Env)
+		assert.Equal(t, map[string]string{"name": "value"}, opts.Properties)
+		assert.Equal(t, "/home/user/.pkl/cache", opts.CacheDir)
+		assert.Equal(t, "/project", opts.RootDir)
+	})
+	t.Run("project env, properties, cache dir and root dir replace existing options", func(t *testing.T) {
+		t.Parallel()
+		project := &Project{
+			ResolvedEvaluatorSettings: ProjectEvaluatorSettings{
+				Env:                map[string]string{"IS_PROD": "true"},
+				ExternalProperties: map[string]string{"other": "prop"},
+				ModuleCacheDir:     "/project/cache",
+				RootDir:            "/project/root",
+			},
+		}
+		opts := EvaluatorOptions{
+			Env:        map[string]string{"HOME": "/home/user"},
+			Properties: map[string]string{"name": "value"},
+			CacheDir:   "/home/user/.pkl/cache",
+			RootDir:    "/project",
+		}
+		WithProjectEvaluatorSettings(project)(&opts)
+		assert.Equal(t, map[string]string{"IS_PROD": "true"}, opts.Env)
+		assert.Equal(t, map[string]string{"other": "prop"}, opts.Properties)
+		assert.Equal(t, "/project/cache", opts.CacheDir)
+		assert.Equal(t, "/project/root", opts.RootDir)
+	})
+	t.Run("an empty project env or properties mapping replaces existing options", func(t *testing.T) {
+		t.Parallel()
+		noCache := false
+		project := &Project{
+			ResolvedEvaluatorSettings: ProjectEvaluatorSettings{
+				Env:                map[string]string{},
+				ExternalProperties: map[string]string{},
+				NoCache:            &noCache,
+			},
+		}
+		opts := EvaluatorOptions{
+			Env:        map[string]string{"HOME": "/home/user"},
+			Properties: map[string]string{"name": "value"},
+			CacheDir:   "/home/user/.pkl/cache",
+		}
+		WithProjectEvaluatorSettings(project)(&opts)
+		assert.Equal(t, map[string]string{}, opts.Env)
+		assert.Equal(t, map[string]string{}, opts.Properties)
+		assert.Equal(t, "/home/user/.pkl/cache", opts.CacheDir)
+	})
+	t.Run("noCache clears the cache dir", func(t *testing.T) {
+		t.Parallel()
+		noCache := true
+		project := &Project{
+			ResolvedEvaluatorSettings: ProjectEvaluatorSettings{
+				NoCache:        &noCache,
+				ModuleCacheDir: "/project/cache",
+			},
+		}
+		opts := EvaluatorOptions{CacheDir: "/home/user/.pkl/cache"}
+		WithProjectEvaluatorSettings(project)(&opts)
+		assert.Equal(t, "", opts.CacheDir)
+	})
 }
 
 // decodeCreateEvaluator encodes the options as a CreateEvaluator message and decodes the payload
