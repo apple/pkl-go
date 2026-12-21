@@ -149,8 +149,6 @@ func (e *execEvaluator) init() error {
 	if err != nil {
 		return err
 	}
-	// e.cmd is only set once the process has started, so that deinit never tries to kill a process
-	// that doesn't exist, and a later call can try to start it again.
 	e.cmd = cmd
 	go e.readIncomingMessages(stdout)
 	go e.handleSendMessages(stdin)
@@ -213,7 +211,6 @@ func (e *execEvaluator) deinit() error {
 	close(e.in)
 	close(e.out)
 	close(e.closed)
-	// The channels are closed even if no process was started, so that the manager's listeners exit.
 	if e.cmd == nil {
 		return nil
 	}
