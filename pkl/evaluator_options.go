@@ -486,8 +486,12 @@ var WithProjectEvaluatorSettingsLegacy = func(project *Project) func(opts *Evalu
 }
 
 var applyFromProjectEvaluatorSettings = func(evaluatorSettings ProjectEvaluatorSettings, opts *EvaluatorOptions) {
-	opts.Properties = evaluatorSettings.ExternalProperties
-	opts.Env = evaluatorSettings.Env
+	if evaluatorSettings.ExternalProperties != nil {
+		opts.Properties = evaluatorSettings.ExternalProperties
+	}
+	if evaluatorSettings.Env != nil {
+		opts.Env = evaluatorSettings.Env
+	}
 	if evaluatorSettings.AllowedModules != nil {
 		opts.AllowedModules = *evaluatorSettings.AllowedModules
 	}
@@ -496,10 +500,12 @@ var applyFromProjectEvaluatorSettings = func(evaluatorSettings ProjectEvaluatorS
 	}
 	if evaluatorSettings.NoCache != nil && *evaluatorSettings.NoCache {
 		opts.CacheDir = ""
-	} else {
+	} else if evaluatorSettings.ModuleCacheDir != "" {
 		opts.CacheDir = evaluatorSettings.ModuleCacheDir
 	}
-	opts.RootDir = evaluatorSettings.RootDir
+	if evaluatorSettings.RootDir != "" {
+		opts.RootDir = evaluatorSettings.RootDir
+	}
 	if evaluatorSettings.Http != nil {
 		opts.Http = &Http{}
 		if evaluatorSettings.Http.Proxy != nil {
