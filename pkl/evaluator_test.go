@@ -849,3 +849,17 @@ func TestEvaluateAfterClose(t *testing.T) {
 	_, err = manager.NewEvaluator(context.Background(), PreconfiguredOptions)
 	assert.Error(t, err, "evaluator is closed")
 }
+
+func TestNewProjectEvaluatorRejectsFileURLWithoutPath(t *testing.T) {
+	for _, raw := range []string{"file://.", "file:.", "file://localhost"} {
+		u, err := url.Parse(raw)
+		assert.NoError(t, err)
+
+		// A file URI without a path previously reached Pkl and failed with an
+		// opaque PklBugException; it should now fail fast with an actionable
+		// error before any evaluator process is started.
+		ev, err := NewProjectEvaluator(context.Background(), u)
+		assert.Nil(t, ev, "expected no evaluator for %q", raw)
+		assert.ErrorContains(t, err, "invalid file URI", "for %q", raw)
+	}
+}
