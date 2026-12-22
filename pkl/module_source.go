@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2024-2025 Apple Inc. and the Pkl project authors. All rights reserved.
+// Copyright © 2024-2026 Apple Inc. and the Pkl project authors. All rights reserved.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,8 +18,8 @@ package pkl
 
 import (
 	"net/url"
-	"os"
 	"path"
+	"path/filepath"
 )
 
 // ModuleSource represents a source for Pkl evaluation.
@@ -45,11 +45,15 @@ type ModuleSource struct {
 func FileSource(pathElems ...string) *ModuleSource {
 	src := path.Join(pathElems...)
 	if !path.IsAbs(src) {
-		p, err := os.Getwd()
+		abs, err := filepath.Abs(filepath.Join(pathElems...))
 		if err != nil {
 			panic(err)
 		}
-		src = path.Join(p, src)
+		src = filepath.ToSlash(abs)
+		// A Windows drive letter belongs in the URL path, e.g. /C:/dir/foo.pkl.
+		if !path.IsAbs(src) {
+			src = "/" + src
+		}
 	}
 	return &ModuleSource{
 		Uri: &url.URL{
