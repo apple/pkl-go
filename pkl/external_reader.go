@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"sync"
 
 	"github.com/apple/pkl-go/pkl/internal"
 	"github.com/apple/pkl-go/pkl/internal/msgapi"
@@ -31,6 +32,7 @@ import (
 // ExternalReaderClient is an interface for implementing [external readers](https://pkl-lang.org/main/current/language-reference/index.html#external-readers).
 type ExternalReaderClient interface {
 	// Run starts the ExternalReaderClient and blocks until the reader is closed by [ExternalReaderClient.Close] or the Pkl evaluator.
+	// When the request stream ends, Run finishes writing pending responses before returning.
 	Run() error
 
 	// Close disconnects the ExternalReaderClient from the Pkl evaluator and cleans up any resources.
@@ -104,16 +106,18 @@ func NewExternalReaderClient(opts ...func(options *ExternalReaderClientOptions))
 		ExternalReaderClientOptions: o,
 		in:                          make(chan msgapi.IncomingMessage),
 		out:                         make(chan msgapi.OutgoingMessage),
-		closed:                      make(chan error),
+		closed:                      make(chan struct{}),
 	}, nil
 }
 
 type externalReaderClient struct {
 	ExternalReaderClientOptions
-	in     chan msgapi.IncomingMessage
-	out    chan msgapi.OutgoingMessage
-	closed chan error
-	exited atomicBool
+	in        chan msgapi.IncomingMessage
+	out       chan msgapi.OutgoingMessage
+	closed    chan struct{}
+	startOnce sync.Once
+	closeOnce sync.Once
+	err       error
 }
 
 var _ ExternalReaderClient = (*externalReaderClient)(nil)
@@ -127,58 +131,98 @@ func (r *externalReaderClient) Run() error {
 		internal.Debug("Registered resource reader of type %T for scheme %q", reader, reader.Scheme())
 	}
 
-	go r.readIncomingMessages()
-	go r.handleSendMessages()
-	go r.listen()
+	r.startOnce.Do(func() {
+		select {
+		case <-r.closed:
+			return
+		default:
+		}
+		go r.readIncomingMessages()
+		go r.handleSendMessages()
+		go r.listen()
+	})
 
-	return <-r.closed
+	<-r.closed
+	return r.err
 }
 
 func (r *externalReaderClient) Close() {
-	r.exited.set(true)
-	close(r.in)
-	close(r.out)
-	close(r.closed)
+	r.finish(nil)
+}
+
+func (r *externalReaderClient) finish(err error) {
+	r.closeOnce.Do(func() {
+		r.err = err
+		close(r.closed)
+	})
 }
 
 func (r *externalReaderClient) readIncomingMessages() {
+	// Each stage closes its own output so EOF cannot overtake a pending response.
+	defer close(r.in)
 	dec := msgpack.NewDecoder(r.RequestReader)
 	for {
 		msg, err := msgapi.Decode(dec)
-		if r.exited.get() || err == io.EOF {
-			break
+		if err == io.EOF {
+			return
 		}
 		if err != nil {
-			r.closed <- &InternalError{err: err}
+			r.finish(&InternalError{err: err})
 			return
 		}
 		internal.Debug("Received message: %#v", msg)
-		r.in <- msg
+		if _, ok := msg.(*msgapi.CloseExternalProcess); ok {
+			return
+		}
+		select {
+		case <-r.closed:
+			return
+		case r.in <- msg:
+		}
 	}
 }
 
 func (r *externalReaderClient) handleSendMessages() {
 	for msg := range r.out {
+		select {
+		case <-r.closed:
+			return
+		default:
+		}
 		internal.Debug("Sending message: %#v", msg)
 		b, err := msg.ToMsgPack()
-		if r.exited.get() {
-			return
-		}
 		if err != nil {
-			r.closed <- &InternalError{err: err}
+			r.finish(&InternalError{err: err})
 			return
 		}
 		if _, err = r.ResponseWriter.Write(b); err != nil {
-			if !r.exited.get() {
-				r.closed <- &InternalError{err: err}
-			}
+			r.finish(&InternalError{err: err})
 			return
 		}
+	}
+	r.finish(nil)
+}
+
+func (r *externalReaderClient) send(msg msgapi.OutgoingMessage) {
+	select {
+	case <-r.closed:
+	case r.out <- msg:
 	}
 }
 
 func (r *externalReaderClient) listen() {
-	for msg := range r.in {
+	defer close(r.out)
+	for {
+		var msg msgapi.IncomingMessage
+		var ok bool
+		select {
+		case <-r.closed:
+			return
+		case msg, ok = <-r.in:
+			if !ok {
+				return
+			}
+		}
 		switch msg := msg.(type) {
 		case *msgapi.InitializeModuleReader:
 			r.handleInitializeModuleReader(msg)
@@ -192,8 +236,6 @@ func (r *externalReaderClient) listen() {
 			r.handleListResources(msg)
 		case *msgapi.ListModules:
 			r.handleListModules(msg)
-		case *msgapi.CloseExternalProcess:
-			r.Close()
 		}
 	}
 }
@@ -201,7 +243,7 @@ func (r *externalReaderClient) listen() {
 func (r *externalReaderClient) handleInitializeModuleReader(msg *msgapi.InitializeModuleReader) {
 	for _, reader := range r.ModuleReaders {
 		if reader.Scheme() == msg.Scheme {
-			r.out <- &msgapi.InitializeModuleReaderResponse{
+			r.send(&msgapi.InitializeModuleReaderResponse{
 				RequestId: msg.RequestId,
 				Spec: &msgapi.ModuleReader{
 					Scheme:              reader.Scheme(),
@@ -209,32 +251,32 @@ func (r *externalReaderClient) handleInitializeModuleReader(msg *msgapi.Initiali
 					HasHierarchicalUris: reader.HasHierarchicalUris(),
 					IsLocal:             reader.IsLocal(),
 				},
-			}
+			})
 			return
 		}
 	}
-	r.out <- &msgapi.InitializeModuleReaderResponse{
+	r.send(&msgapi.InitializeModuleReaderResponse{
 		RequestId: msg.RequestId,
-	}
+	})
 }
 
 func (r *externalReaderClient) handleInitializeResourceReader(msg *msgapi.InitializeResourceReader) {
 	for _, reader := range r.ResourceReaders {
 		if reader.Scheme() == msg.Scheme {
-			r.out <- &msgapi.InitializeResourceReaderResponse{
+			r.send(&msgapi.InitializeResourceReaderResponse{
 				RequestId: msg.RequestId,
 				Spec: &msgapi.ResourceReader{
 					Scheme:              reader.Scheme(),
 					IsGlobbable:         reader.IsGlobbable(),
 					HasHierarchicalUris: reader.HasHierarchicalUris(),
 				},
-			}
+			})
 			return
 		}
 	}
-	r.out <- &msgapi.InitializeResourceReaderResponse{
+	r.send(&msgapi.InitializeResourceReaderResponse{
 		RequestId: msg.RequestId,
-	}
+	})
 }
 
 func (r *externalReaderClient) handleReadResource(msg *msgapi.ReadResource) {
@@ -242,7 +284,7 @@ func (r *externalReaderClient) handleReadResource(msg *msgapi.ReadResource) {
 	u, err := url.Parse(msg.Uri)
 	if err != nil {
 		response.Error = fmt.Errorf("internal error: failed to parse resource url: %w", err).Error()
-		r.out <- response
+		r.send(response)
 		return
 	}
 	var reader ResourceReader
@@ -254,7 +296,7 @@ func (r *externalReaderClient) handleReadResource(msg *msgapi.ReadResource) {
 	}
 	if reader == nil {
 		response.Error = fmt.Sprintf("No resource reader found for scheme `%s`", u.Scheme)
-		r.out <- response
+		r.send(response)
 		return
 	}
 	contents, err := reader.Read(*u)
@@ -266,7 +308,7 @@ func (r *externalReaderClient) handleReadResource(msg *msgapi.ReadResource) {
 	default:
 		response.Contents = &contents
 	}
-	r.out <- response
+	r.send(response)
 }
 
 func (r *externalReaderClient) handleReadModule(msg *msgapi.ReadModule) {
@@ -274,7 +316,7 @@ func (r *externalReaderClient) handleReadModule(msg *msgapi.ReadModule) {
 	u, err := url.Parse(msg.Uri)
 	if err != nil {
 		response.Error = fmt.Errorf("internal error: failed to parse resource url: %w", err).Error()
-		r.out <- response
+		r.send(response)
 		return
 	}
 	var reader ModuleReader
@@ -286,14 +328,14 @@ func (r *externalReaderClient) handleReadModule(msg *msgapi.ReadModule) {
 	}
 	if reader == nil {
 		response.Error = fmt.Sprintf("No module reader found for scheme `%s`", u.Scheme)
-		r.out <- response
+		r.send(response)
 		return
 	}
 	response.Contents, err = reader.Read(*u)
 	if err != nil {
 		response.Error = err.Error()
 	}
-	r.out <- response
+	r.send(response)
 }
 
 func (r *externalReaderClient) handleListResources(msg *msgapi.ListResources) {
@@ -301,7 +343,7 @@ func (r *externalReaderClient) handleListResources(msg *msgapi.ListResources) {
 	u, err := url.Parse(msg.Uri)
 	if err != nil {
 		response.Error = fmt.Errorf("internal error: failed to parse resource url: %w", err).Error()
-		r.out <- response
+		r.send(response)
 		return
 	}
 	var reader ResourceReader
@@ -313,7 +355,7 @@ func (r *externalReaderClient) handleListResources(msg *msgapi.ListResources) {
 	}
 	if reader == nil {
 		response.Error = fmt.Sprintf("No resource reader found for scheme `%s`", u.Scheme)
-		r.out <- response
+		r.send(response)
 		return
 	}
 	pathElements, err := reader.ListElements(*u)
@@ -327,7 +369,7 @@ func (r *externalReaderClient) handleListResources(msg *msgapi.ListResources) {
 			})
 		}
 	}
-	r.out <- response
+	r.send(response)
 }
 
 func (r *externalReaderClient) handleListModules(msg *msgapi.ListModules) {
@@ -335,7 +377,7 @@ func (r *externalReaderClient) handleListModules(msg *msgapi.ListModules) {
 	u, err := url.Parse(msg.Uri)
 	if err != nil {
 		response.Error = fmt.Errorf("internal error: failed to parse resource url: %w", err).Error()
-		r.out <- response
+		r.send(response)
 		return
 	}
 	var reader ModuleReader
@@ -347,7 +389,7 @@ func (r *externalReaderClient) handleListModules(msg *msgapi.ListModules) {
 	}
 	if reader == nil {
 		response.Error = fmt.Sprintf("No module reader found for scheme `%s`", u.Scheme)
-		r.out <- response
+		r.send(response)
 		return
 	}
 	pathElements, err := reader.ListElements(*u)
@@ -361,5 +403,5 @@ func (r *externalReaderClient) handleListModules(msg *msgapi.ListModules) {
 			})
 		}
 	}
-	r.out <- response
+	r.send(response)
 }

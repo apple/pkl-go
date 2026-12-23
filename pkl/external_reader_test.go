@@ -19,13 +19,19 @@
 package pkl
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/apple/pkl-go/pkl/internal"
+	"github.com/apple/pkl-go/pkl/internal/msgapi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 const (
@@ -134,4 +140,52 @@ fibErrNotFound = null
 fibErrNotFound = "Cannot find resource `+"`fib:0`"+`."
 `)
 	}
+}
+
+func TestExternalReaderEndOfInput(t *testing.T) {
+	// InitializeResourceReader for an unregistered scheme still requires a response.
+	request, err := msgpack.Marshal([]any{0x30, map[string]any{"requestId": 7, "scheme": "missing"}})
+	require.NoError(t, err)
+	response, err := (&msgapi.InitializeResourceReaderResponse{RequestId: 7}).ToMsgPack()
+	require.NoError(t, err)
+	closeMessage, err := msgpack.Marshal([]any{0x32, map[string]any{}})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name  string
+		input []byte
+		want  []byte
+	}{
+		{"empty", nil, nil},
+		{"last response", request, response},
+		{"close after request", append(request, closeMessage...), response},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			client, err := NewExternalReaderClient(WithExternalClientStreams(bytes.NewReader(tc.input), &output))
+			require.NoError(t, err)
+			defer client.Close()
+			done := make(chan error, 1)
+			go func() { done <- client.Run() }()
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, output.Bytes())
+			case <-time.After(5 * time.Second):
+				t.Fatal("Run did not return after the request stream ended")
+			}
+		})
+	}
+
+	t.Run("write error", func(t *testing.T) {
+		reader, writer := io.Pipe()
+		require.NoError(t, reader.Close())
+		defer writer.Close()
+		client, err := NewExternalReaderClient(WithExternalClientStreams(bytes.NewReader(request), writer))
+		require.NoError(t, err)
+		defer client.Close()
+		var internalErr *InternalError
+		require.ErrorAs(t, client.Run(), &internalErr)
+		assert.ErrorIs(t, internalErr.err, io.ErrClosedPipe)
+	})
 }
