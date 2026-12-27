@@ -505,6 +505,19 @@ age = 2
 		}
 	})
 
+	// older versions interpret a missing resource as an empty resource
+	if !version.IsLessThan(internal.PklVersion0_31_1) {
+		t.Run("custom fs missing resource", func(t *testing.T) {
+			ev, err := manager.NewEvaluator(context.Background(), PreconfiguredOptions, WithFs(testFs, "testfs"))
+			if assert.NoError(t, err) {
+				out, err := ev.EvaluateOutputText(context.Background(), TextSource(`foo = read?("testfs:/missing.txt")?.text`))
+				assert.NoError(t, err)
+				assert.Equal(t, "foo = null\n", out)
+				assert.NoError(t, ev.Close())
+			}
+		})
+	}
+
 	t.Run("EvaluatorManager.NewProjectEvaluator", func(t *testing.T) {
 		ev, err := manager.NewProjectEvaluator(context.Background(), projectDir, PreconfiguredOptions)
 		if err != nil {

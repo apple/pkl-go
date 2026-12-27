@@ -17,6 +17,7 @@
 package pkl
 
 import (
+	"errors"
 	"io/fs"
 	"net/url"
 	"strings"
@@ -81,7 +82,11 @@ type fsResourceReader struct {
 }
 
 func (f fsResourceReader) Read(url url.URL) ([]byte, error) {
-	return fs.ReadFile(f.fs, strings.TrimPrefix(url.Path, "/"))
+	contents, err := fs.ReadFile(f.fs, strings.TrimPrefix(url.Path, "/"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ResourceNotFound
+	}
+	return contents, err
 }
 
 var _ ResourceReader = (*fsResourceReader)(nil)
