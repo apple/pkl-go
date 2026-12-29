@@ -17,6 +17,7 @@
 package pkl
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -259,7 +260,7 @@ func (r *externalReaderClient) handleReadResource(msg *msgapi.ReadResource) {
 	}
 	contents, err := reader.Read(*u)
 	switch {
-	case err == ResourceNotFound:
+	case errors.Is(err, ResourceNotFound):
 		break
 	case err != nil:
 		response.Error = err.Error()

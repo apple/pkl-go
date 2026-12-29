@@ -18,6 +18,7 @@ package pkl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sync"
@@ -206,7 +207,7 @@ func (e *evaluator) handleReadResource(msg *msgapi.ReadResource) {
 	}
 	contents, err := reader.Read(*u)
 	switch {
-	case err == ResourceNotFound:
+	case errors.Is(err, ResourceNotFound):
 		break
 	case err != nil:
 		response.Error = err.Error()

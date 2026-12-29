@@ -247,6 +247,26 @@ bar: Int = 5
 				assert.NoError(t, ev.Close())
 			}
 		})
+
+		t.Run("custom resource not found, wrapped error", func(t *testing.T) {
+			reader := &virtualResourceReader{
+				scheme: "bird",
+				read: func(u url.URL) ([]byte, error) {
+					return nil, fmt.Errorf("no such bird: %w", ResourceNotFound)
+				},
+			}
+			ev, err := manager.NewEvaluator(context.Background(), PreconfiguredOptions, WithResourceReader(reader))
+			if assert.NoError(t, err) {
+				out, err := ev.EvaluateOutputText(context.Background(), TextSource(`foo = read?("bird:crow")?.text`))
+				assert.NoError(t, err)
+				if internal.PklVersion0_31_1.IsGreaterThan(version) {
+					assert.Equal(t, "foo = \"\"\n", out)
+				} else {
+					assert.Equal(t, "foo = null\n", out)
+				}
+				assert.NoError(t, ev.Close())
+			}
+		})
 	}
 
 	t.Run("custom resource reader with scheme containing regex control characters", func(t *testing.T) {
