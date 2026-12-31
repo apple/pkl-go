@@ -298,6 +298,11 @@ func (m *evaluatorManager) interrupted(evaluatorId int64) (chan error, func()) {
 	// The channel is never closed: senders may still hold it after nevermind() returns.
 	ch := make(chan error, 1)
 	m.interrupts.Store(ch, evaluatorId)
+	// A registration racing shutdown can miss the broadcast in closeErr; if the manager
+	// is already closed, interrupt the caller immediately instead of letting it park.
+	if m.closed.get() {
+		trySend(ch, nil)
+	}
 	return ch, func() {
 		m.interrupts.Delete(ch)
 	}

@@ -292,3 +292,34 @@ func TestEvaluatorManager_interruptRacingNevermind(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluatorManager_closeErrReturnsWhileCallParked(t *testing.T) {
+	m := newFakeEvaluatorManager()
+	ch, nevermind := m.interrupted(0)
+	defer nevermind()
+	cause := errors.New("pkl process died")
+	assert.NoError(t, m.closeErr(cause))
+	// closeErr returned while the caller was still parked; the caller must
+	// receive the same error value when it reaches its select.
+	select {
+	case err := <-ch:
+		assert.True(t, errors.Is(err, cause))
+	case <-time.After(time.Second):
+		t.Fatal("parked caller never received the close error")
+	}
+}
+
+func TestEvaluatorManager_interruptedAfterClose(t *testing.T) {
+	m := newFakeEvaluatorManager()
+	assert.NoError(t, m.Close())
+	// A registration arriving after shutdown must be interrupted immediately,
+	// not park: the broadcast in closeErr has already happened without it.
+	ch, nevermind := m.interrupted(0)
+	defer nevermind()
+	select {
+	case err := <-ch:
+		assert.Nil(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("late registration parked instead of being interrupted")
+	}
+}
