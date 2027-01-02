@@ -22,12 +22,16 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apple/pkl-go/pkl/internal"
+	"github.com/apple/pkl-go/pkl/internal/msgapi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewProjectEvaluatorDoesNotSpawnExtraProcesses(t *testing.T) {
@@ -89,4 +93,42 @@ func TestEvaluatorManager_NewEvaluatorAfterStartFailure(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "foo = 1\n", out)
 	}
+}
+
+func TestEvaluatorManager_ChildExitDuringEvaluation(t *testing.T) {
+	manager := NewEvaluatorManager()
+	m := manager.(*evaluatorManager)
+	ev, _, release, result := startBlockedEvaluation(t, manager)
+
+	require.NoError(t, m.impl.(*execEvaluator).cmd.Process.Kill())
+
+	assert.Error(t, waitForEvaluationError(t, result))
+	select {
+	case <-m.done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for the manager to notice that the child process exited")
+	}
+
+	// The reader finishes after the child process is gone. Handling its response must not panic.
+	release()
+	ev.(*evaluator).handleReadResource(&msgapi.ReadResource{EvaluatorId: ev.(*evaluator).evaluatorId, Uri: "blocked:x"})
+	assert.NoError(t, manager.Close())
+	_, err := ev.EvaluateExpressionRaw(context.Background(), TextSource("1"), "")
+	assert.Error(t, err)
+}
+
+func TestExecEvaluator_ProcessExitsWithoutError(t *testing.T) {
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	e := &execEvaluator{
+		cmd:         exec.Command(exe, "-test.run=^$"),
+		closed:      make(chan error, 1),
+		processDone: make(chan struct{}),
+		stopped:     make(chan struct{}),
+	}
+	require.NoError(t, e.cmd.Start())
+	e.listenForProcessClose()
+	// Reported as an error, because the manager treats nil as an explicit close and could then wait
+	// forever to close its evaluators.
+	assert.Error(t, <-e.closed)
 }
